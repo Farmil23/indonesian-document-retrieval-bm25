@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 .venv/
 ~$*
+pyproject.toml
+uv.lock
+.uv-cache/

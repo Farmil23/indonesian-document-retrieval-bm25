@@ -71,21 +71,24 @@ def test_pipeline_stems_kept_tokens_and_counts_roots():
     assert result.root_counts == Counter({"book": 2, "cat": 1})
 
 
-def test_build_corpus_skips_unreadable_file(monkeypatch, tmp_path):
-    from modules import file_reader
+def test_build_corpus_uses_current_reader_and_skips_read_errors(monkeypatch, tmp_path):
+    import sys
+    from types import SimpleNamespace
 
-    files = [
-        type("File", (), {"path": tmp_path / "bad.txt", "name": "bad.txt"})(),
-        type("File", (), {"path": tmp_path / "good.txt", "name": "good.txt"})(),
-    ]
+    files = [tmp_path / "bad.txt", tmp_path / "good.TXT"]
 
-    def fake_read_file(path):
-        if path.name == "bad.txt":
-            return type("Read", (), {"text": "", "error": "unreadable"})()
-        return type("Read", (), {"text": "books", "error": None})()
+    def fake_load_documents(file_path, ext):
+        if Path(file_path).name == "bad.txt":
+            raise OSError("unreadable")
+        assert ext == ".txt"
+        return "books"
 
-    monkeypatch.setattr(file_reader, "read_file", fake_read_file)
+    monkeypatch.setitem(
+        sys.modules,
+        "modules.file_reader",
+        SimpleNamespace(load_documents=fake_load_documents),
+    )
     corpus = build_corpus(files, frozenset(), FakeStemmer())
 
-    assert list(corpus) == ["good.txt"]
-    assert corpus["good.txt"].roots == ["book"]
+    assert list(corpus) == ["good.TXT"]
+    assert corpus["good.TXT"].roots == ["book"]

@@ -1,8 +1,11 @@
+import logging
 import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
+
+logger = logging.getLogger(__name__)
 
 TOKEN_PATTERN = re.compile(r"[a-z]+(?:-[a-z]+)*")
 URL_PATTERN = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
@@ -89,13 +92,16 @@ def run_pipeline(
 
 
 def build_corpus(
-    files: list, stopwords: frozenset[str], stemmer: Stemmer
+    files: list[Path], stopwords: frozenset[str], stemmer: Stemmer
 ) -> dict[str, PipelineResult]:
-    from modules.file_reader import read_file
+    from modules.file_reader import load_documents
 
     corpus = {}
-    for file_info in files:
-        result = read_file(file_info.path)
-        if result.error is None:
-            corpus[file_info.name] = run_pipeline(result.text, stopwords, stemmer)
+    for path in files:
+        try:
+            text = load_documents(str(path), path.suffix.lower())
+        except Exception as error:
+            logger.warning("Could not read %s: %s", path.name, error)
+            continue
+        corpus[path.name] = run_pipeline(text, stopwords, stemmer)
     return corpus

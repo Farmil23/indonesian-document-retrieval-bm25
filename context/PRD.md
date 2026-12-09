@@ -128,19 +128,21 @@ A university student and their lecturer. The student runs the app locally to dem
 
 Priority: **M** = must, **S** = should.
 
-### 5.1 Document source (Tab "Dokumen")
+### 5.1 Tab 1 — Dokumen (`daftar file + isi mentah`)
+
+**App.py Goal:** semua output wajib tampil di layar. Tab 1 menampilkan daftar file di folder dan isi mentah dokumen yang dipilih.
 
 | ID | Pri | Requirement |
 |----|-----|-------------|
 | F-01 | M | Sidebar text input for a **folder path** (default `data/dokumen_uji`). List supported files (`.pdf`, `.doc`, `.docx`, `.txt`, case-insensitive extension) in a table: file name, type, size (KB), number of characters once read. Non-recursive. Accept relative paths (resolved from the project root) and absolute paths supported by the host OS; the app is primarily tested on Windows. Do not assume a Windows drive path is valid on other OSes. Show an empty state if the folder is missing or has no supported files. |
 | F-02 | M | Detect file type by extension. Route to the matching reader in `modules/file_reader.py`. |
-| F-03 | M | Select **one** file from the listed files and display its extracted raw text (scrollable, read-only). |
+| F-03 | M | Select **one** file from the listed files and display its extracted raw text (scrollable, read-only) directly on screen. |
 | F-04 | M | Show extraction stats for that file: characters, words (whitespace split), pages (PDF only). |
 | F-05 | S | Upload widget that saves uploaded files into the chosen folder, then refreshes the list. |
 
-### 5.2 Preprocessing (Tab "Preprocessing")
+### 5.2 Tab 2 — Preprocessing & Stemming (`case folding, token, filtering, tabel stemming sebelum vs sesudah, tabel kata dasar + jumlah`)
 
-Operates on the file selected in F-03. Show the four stages as four labelled sections, in this order. Each shows its output and a count.
+Operates on the file selected in F-03. All outputs must be visibly rendered on screen in this tab, in order:
 
 | ID | Pri | Stage | Rule |
 |----|-----|-------|------|
@@ -152,19 +154,19 @@ Operates on the file selected in F-03. Show the four stages as four labelled sec
 
 Pipeline order is fixed: **case folding → tokenizing → filtering → stemming**. The same function is used for documents and queries (section 7.2).
 
-### 5.3 Stemming (Tab "Stemming")
+**Stemming table & tester (inside Tab 2):**
 
 | ID | Pri | Requirement |
 |----|-----|-------------|
 | F-30 | M | Implement the stemmer exactly as specified in section 6. |
 | F-31 | M | Cache stemming per unique word (`dict` or `functools.lru_cache`) so each distinct word is stemmed once per session. |
-| F-35 | M | Table of **unique** filtered words for the selected document: original word, root word, status, frequency. |
+| F-35 | M | Table of **unique** filtered words for the selected document (**tabel stemming sebelum vs sesudah**): original word, root word, status, frequency. |
 | F-36 | M | Each row also shows the **trace of the word before vs after stemming**, one entry per step with the form before and after it, e.g. `memperbaiki → mem- → perbaiki → per- → baiki → -i → baik` (format defined in section 6.6). Provide a filter: all / changed only / unresolved only. |
 | F-37 | S | A one-word tester: type a word, see its stemming trace step by step. |
 
 Status values: `kata dasar` (already in the dictionary), `diubah` (stemmed to a dictionary word), `tidak ditemukan` (no dictionary match; original word kept).
 
-### 5.4 Root words (Tab "Kata dasar")
+**Root words & counts (inside Tab 2 — `tabel kata dasar + jumlah`):**
 
 | ID | Pri | Requirement |
 |----|-----|-------------|
@@ -174,14 +176,14 @@ Status values: `kata dasar` (already in the dictionary), `diubah` (stemmed to a 
 | F-43 | S | Bar chart of the top 15 root words. |
 | F-44 | S | Download CSV for tables in F-35 and F-40. |
 
-### 5.5 Search (Tab "Pencarian")
+### 5.3 Tab 3 — Pencarian BM25 (`hasil query + tabel ranking`)
 
 | ID | Pri | Requirement |
 |----|-----|-------------|
 | F-50 | M | Query text box and a "Cari" button. |
-| F-51 | M | Run the query through the same pipeline (section 7.2). Show the query's processed terms. |
+| F-51 | M | Run the query through the same pipeline (section 7.2). Show the query's processed terms on screen. |
 | F-52 | M | Build the index over **all** supported documents in the folder (cached; rebuilt when the folder or file set changes). |
-| F-53 | M | Ranked result table: rank, document, **BM25 score**, number of matched query terms. Documents with score 0 appear below the ranked list, marked "Tidak cocok". |
+| F-53 | M | Ranked result table displayed on screen with columns: **Peringkat**, **Nama File**, **Skor BM25**, **Cuplikan** (plus matched term count / proportional score bar). Documents with score 0 appear below the ranked list, marked "Tidak cocok". |
 | F-54 | M | Each result row can be expanded to show the **calculation detail**: for every query term, the values `n(t)`, `IDF`, `f(t,d)`, `|d|`, `avgdl`, and the term's score contribution; plus the sum. |
 | F-55 | M | Show global statistics used: `N`, `avgdl`, `k1`, `b`. |
 | F-56 | S | Sidebar controls for `k1` (default **1.5**) and `b` (default **0.75**), clearly labelled as advanced. Show a horizontal score bar per result relative to the top score. |
@@ -427,8 +429,8 @@ indonesian-document-retrieval-bm25/
 │   ├── stemmer_as.py           # existing → ArifinSetionoStemmer, StemResult
 │   ├── bm25_engine.py          # existing → BM25Index, SearchResult, TermDetail
 │   ├── ui_components.py        # NEW  → theme injection and the components in `context/DESIGN_SYSTEMS.md` section 10
-│   └── ui_tabs.py              # NEW  → render_documents, render_preprocessing, render_stemming,
-│                               #        render_root_words, render_search
+│   └── ui_tabs.py              # NEW  → render_documents, render_preprocessing_stemming,
+│                               #        render_search (3 tabs)
 └── tests/                      # NEW
     ├── test_stemmer.py
     ├── test_preprocessor.py
@@ -537,10 +539,10 @@ Tone rules are in `context/DESIGN_SYSTEMS.md` section 8.
 
 1. Pointing the sidebar at `data/dokumen_uji` lists all `.pdf`, `.docx`, `.doc`, `.txt` files with size. (R5)
 2. Selecting a file shows its raw text; a PDF, a DOCX and a TXT sample all work. (R3, R4)
-3. The Preprocessing tab shows four stages in order, each with counts, and the filtered token count is less than or equal to the tokenized count. (R6)
-4. The Stemming tab shows original → root with a rule trace; every test word in section 6.7 passes and `trace_text()` matches section 6.6. (R1, R8)
-5. The Kata dasar tab shows root words with frequencies and the **count of root words** for the selected file and for all files. (R7)
-6. Searching a keyword that appears in only one sample document ranks that document first with a score above 0. The detail view shows IDF, tf, document length, `avgdl` and per-term contribution that sum to the score, and the page shows the root-word frequency per document and the IDF table. Results are sorted by score, highest first. (R2, R9)
+3. Tab 2 (`Preprocessing & Stemming`) shows all four stages in order (case folding, tokenizing, filtering, stemming) with counts, the stemming table (sebelum vs sesudah with rule trace), and the root-word frequency table (`kata dasar + jumlah`) directly on screen. (R1, R6, R7, R8)
+4. Every test word in section 6.7 passes and `trace_text()` matches section 6.6. (R1, R8)
+5. Tab 2 also shows the root-word count summary across all files in the folder. (R7)
+6. Tab 3 (`Pencarian BM25`) shows the processed query and a ranking table (`Peringkat`, `Nama File`, `Skor BM25`, `Cuplikan`) where a keyword appearing in only one sample document ranks that document first with a score above 0. The detail view shows IDF, tf, document length, `avgdl` and per-term contribution that sum to the score, and the page shows the root-word frequency per document and the IDF table. Results are sorted by score, highest first. (R2, R9)
 7. A stopword-only query and an empty query show the messages from section 9.
 8. Corrupt or unsupported files produce a message, not a traceback.
 9. The UI matches `context/DESIGN_SYSTEMS.md` (dark theme, token states, score bars).
@@ -559,7 +561,7 @@ Tone rules are in `context/DESIGN_SYSTEMS.md` section 8.
 7. Decide whether to preserve the existing CLI contract in `modules/file_reader.py` or migrate it to the UI API (`read_file`, `list_files`) required by the document-source and corpus features. If migrating, update `build_corpus`, callers, dependencies, and `tests/test_file_reader.py` together.
 8. `modules/bm25_engine.py` and `tests/test_bm25.py`.
 9. `modules/ui_components.py` per `context/DESIGN_SYSTEMS.md` section 10.
-10. `modules/ui_tabs.py`: the five tabs in order (Dokumen, Preprocessing, Stemming, Kata dasar, Pencarian).
+10. `modules/ui_tabs.py`: the three tabs in order (`Dokumen`, `Preprocessing & Stemming`, `Pencarian BM25`), ensuring all required outputs are visible on screen.
 11. Reduce `app.py` to the shell, update `README.md`, run the acceptance checklist in section 11 and report any failures.
 
 ---

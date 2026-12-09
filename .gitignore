@@ -5,3 +5,5 @@ __pycache__/
 pyproject.toml
 uv.lock
 .uv-cache/
+context/*
+context/

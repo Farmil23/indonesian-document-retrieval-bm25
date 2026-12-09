@@ -136,13 +136,7 @@ class OkapiBM25(BM25Index):
     """Compatibility adapter for the original fit/score-style API."""
 
     def __init__(self, k1: float = 1.5, b: float = 0.75) -> None:
-        self.k1 = k1
-        self.b = b
-        self._term_frequencies = {}
-        self._doc_lengths = {}
-        self._document_frequencies = Counter()
-        self.n_docs = 0
-        self.avgdl = 0.0
+        super().__init__({}, k1=k1, b=b)
 
     def fit(self, dokumen_token: dict[str, list[str]]) -> "OkapiBM25":
         index = BM25Index(dokumen_token, k1=self.k1, b=self.b)

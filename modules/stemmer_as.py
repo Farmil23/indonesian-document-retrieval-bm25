@@ -20,7 +20,7 @@ class StemResult:
     status: Literal["kata dasar", "diubah", "tidak ditemukan"]
     steps: tuple[StemStep, ...]
 
-    def trace_text(self):
+    def trace_text(self) -> str:
         if not self.steps:
             return ""
         chain = [self.steps[0].before]
@@ -30,26 +30,44 @@ class StemResult:
 
 
 class ArifinSetionoStemmer:
-    def __init__(self, dictionary):
+    def __init__(self, dictionary: frozenset[str]):
         self.dictionary = frozenset(word.casefold() for word in dictionary)
+        self._cache: dict[str, StemResult] = {}
 
-    def stem(self, word):
+    def stem(self, word: str) -> StemResult:
         original = word
         word = word.casefold()
+        cached = self._cache.get(word)
+        if cached is not None:
+            if cached.original == original:
+                return cached
+            if cached.status == "tidak ditemukan":
+                return StemResult(original, original, "tidak ditemukan", ())
+            steps = cached.steps
+            if steps and steps[0].stage == "reduplikasi":
+                first = steps[0]
+                steps = (StemStep(first.stage, first.rule, original, first.after),) + steps[1:]
+            return StemResult(original, cached.root, cached.status, steps)
+
+        result = self._stem_uncached(original, word)
+        self._cache[word] = result
+        return result
+
+    def _stem_uncached(self, original: str, word: str) -> StemResult:
         if word in self.dictionary:
             return StemResult(original, word, "kata dasar", ())
-        if len(word) < 4:
-            return StemResult(original, original, "tidak ditemukan", ())
         if "-" in word:
             result = self._stem_hyphenated(original, word)
             if result is not None:
                 return result
-
+        if len(word) < 4:
+            return StemResult(original, original, "tidak ditemukan", ())
         candidates = [(word, ())]
-        for apply_stage in (self._prefix1, self._prefix2, self._suffix):
+        stages = {"prefix1": self._prefix1, "prefix2": self._prefix2, "suffix": self._suffix}
+        for stage_name in STAGE_ORDER:
             next_candidates, seen = [], set()
             for form, steps in candidates:
-                for candidate in (*apply_stage(form, steps), (form, steps)):
+                for candidate in (*stages[stage_name](form, steps), (form, steps)):
                     if candidate[0] not in seen:
                         seen.add(candidate[0])
                         next_candidates.append(candidate)
@@ -63,54 +81,77 @@ class ArifinSetionoStemmer:
             candidates = next_candidates
         return StemResult(original, original, "tidak ditemukan", ())
 
-    def _candidate(self, before, after, stage, rule, steps):
+    @staticmethod
+    def _candidate(before, after, stage, rule, steps):
         if len(after) < 3 or not after[0].isalpha() or after == before:
             return None
         return after, steps + (StemStep(stage, rule, before, after),)
 
     def _prefix1(self, word, steps):
-        rules = (
-            ("mem", (("pe", "", False), ("b", "", False), ("f", "", False), ("v", "", False), ("aeiou", "p", True), ("m", "", False))),
-            ("meny", (("aeiou", "s", True),)),
-            ("meng", (("ghq", "", False), ("aeiou", "", False))),
-            ("men", (("cdjz", "", False), ("aeiou", "t", True))),
-            ("me", (("lmnrwy", "", False),)),
-            ("pem", (("bfv", "", False), ("m", "", False), ("aeiou", "p", True))),
-            ("peny", (("aeiou", "s", True),)),
-            ("peng", (("ghq", "", False), ("aeiou", "", False))),
-            ("pen", (("cdjz", "", False), ("aeiou", "t", True))),
-            ("pe", (("", "", False),)),
-            ("di", (("", "", False),)),
-            ("ke", (("", "", False),)),
-            ("se", (("", "", False),)),
-            ("te", (("", "", False),)),
-            ("be", (("", "", False),)),
-        )
         results = []
-        for prefix, conditions in rules:
+        for prefix in ("me", "mem", "men", "meng", "meny", "di", "ke", "se", "te", "be", "pe", "pem", "pen", "peng", "peny"):
             if not word.startswith(prefix):
                 continue
             remainder = word[len(prefix):]
-            if prefix == "me" and word.startswith(("mem", "men", "meng", "meny")):
+            if not remainder:
                 continue
-            if prefix == "pe" and word.startswith(("pem", "pen", "peng", "peny")):
-                continue
-            if prefix == "mem" and remainder.startswith("pe"):
-                candidate = self._candidate(word, remainder, "awalan 1", "mem-", steps)
-                if candidate:
-                    results.append(candidate)
-                continue
-            for starts, restore, vowel_only in conditions:
-                if prefix in ("mem", "pem") and starts == "aeiou" and remainder.startswith("a"):
-                    candidate = self._candidate(word, remainder, "awalan 1", prefix + "-", steps)
-                    if candidate:
-                        results.append(candidate)
+            forms = []
+            if prefix == "me":
+                if word.startswith(("mem", "men", "meng", "meny")):
                     continue
-                if not remainder or (starts and remainder[0] not in starts):
+                if remainder[0] in "lmnrwy":
+                    forms = [remainder]
+            elif prefix == "mem":
+                if remainder[0] in "bfv":
+                    forms = [remainder]
+                elif remainder[0] == "m":
+                    forms = ["m" + remainder]
+                elif remainder.startswith("pe"):
+                    forms = [remainder]
+                elif remainder[0] in "aeiou":
+                    forms = ["m" + remainder, "p" + remainder]
+            elif prefix == "men":
+                if remainder[0] in "cdjz":
+                    forms = [remainder]
+                elif remainder[0] in "aeiou":
+                    forms = ["t" + remainder]
+            elif prefix == "meng":
+                if remainder[0] in "ghq":
+                    forms = [remainder]
+                elif remainder[0] in "aeiou":
+                    forms = [remainder, "k" + remainder]
+            elif prefix == "meny":
+                if remainder[0] in "aeiou":
+                    forms = ["s" + remainder]
+            elif prefix in ("di", "ke", "se", "te", "be"):
+                forms = [remainder]
+            elif prefix == "pe":
+                # shortcut: pe- + m... (e.g. pemain) overlaps with pem- + vowel (e.g. pemakan); keep pemain exception until lecturer rule is clarified
+                if word.startswith(("pem", "pen", "peng", "peny")) and word != "pemain":
                     continue
-                if vowel_only and remainder[0] not in "aeiou":
-                    continue
-                candidate = self._candidate(word, restore + remainder, "awalan 1", prefix + "-", steps)
+                forms = [remainder]
+            elif prefix == "pem":
+                if remainder[0] in "bfv":
+                    forms = [remainder]
+                elif remainder[0] == "m":
+                    forms = ["m" + remainder]
+                elif remainder[0] in "aeiou":
+                    forms = ["m" + remainder, "p" + remainder]
+            elif prefix == "pen":
+                if remainder[0] in "cdjz":
+                    forms = [remainder]
+                elif remainder[0] in "aeiou":
+                    forms = ["t" + remainder]
+            elif prefix == "peng":
+                if remainder[0] in "ghq":
+                    forms = [remainder]
+                elif remainder[0] in "aeiou":
+                    forms = [remainder, "k" + remainder]
+            elif prefix == "peny" and remainder[0] in "aeiou":
+                forms = ["s" + remainder]
+
+            for form in forms:
+                candidate = self._candidate(word, form, "awalan 1", prefix + "-", steps)
                 if candidate and candidate not in results:
                     results.append(candidate)
         return results
@@ -127,33 +168,33 @@ class ArifinSetionoStemmer:
     def _suffix(self, word, steps):
         results = []
         current, current_steps = word, steps
-        for suffixes in (("lah", "kah", "pun"), ("ku", "mu", "nya"), ("kan", "an", "i")):
-            for suffix in suffixes:
+        for group in (("lah", "kah", "pun"), ("ku", "mu", "nya"), ("i", "kan", "an")):
+            for suffix in group:
                 if current.endswith(suffix):
                     candidate = self._candidate(current, current[:-len(suffix)], "akhiran", "-" + suffix, current_steps)
                     if candidate:
-                        current, current_steps = candidate
                         results.append(candidate)
+                        current, current_steps = candidate
                     break
         return results
 
     def _stem_hyphenated(self, original, word):
-        parts = word.split("-")
-        if len(parts) != 2:
-            return None
-        left, right = parts
+        left, right = word.split("-", 1)
         left_result = self.stem(left)
         if left == right:
             if left_result.status == "tidak ditemukan":
                 return StemResult(original, original, "tidak ditemukan", ())
-            return StemResult(original, left_result.root, "diubah", left_result.steps + (StemStep("reduplikasi", "redup", original, left_result.root),))
+            return self._redup_result(original, left_result)
+
         right_result = self.stem(right)
-        if left_result.status != "tidak ditemukan" and left_result.root == right_result.root:
-            return StemResult(original, left_result.root, "diubah", left_result.steps + (StemStep("reduplikasi", "redup", original, left_result.root),))
+        if left_result.status != "tidak ditemukan" and left_result.root == right_result.root and right_result.status != "tidak ditemukan":
+            return self._redup_result(original, left_result)
         if left_result.status != "tidak ditemukan":
-            return StemResult(original, left_result.root, "diubah", left_result.steps + (StemStep("reduplikasi", "redup", original, left_result.root),))
+            return self._redup_result(original, left_result)
         return StemResult(original, original, "tidak ditemukan", ())
 
-
-def stem_arifin_setiono(kata, kamus):
-    return ArifinSetionoStemmer(kamus).stem(kata)
+    @staticmethod
+    def _redup_result(original, half_result):
+        target = half_result.steps[0].before if half_result.steps else half_result.root
+        step = StemStep("reduplikasi", "redup", original, target)
+        return StemResult(original, half_result.root, "diubah", (step,) + half_result.steps)

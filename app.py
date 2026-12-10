@@ -1,16 +1,132 @@
-# app.py - Aplikasi Streamlit (3 tab) | T-09 & T-11
+"""Streamlit shell for Indonesian document retrieval (Arifin-Setiono + Okapi BM25)."""
+
+from pathlib import Path
+
 import streamlit as st
 
-st.set_page_config(page_title="Temu Balik Informasi: Arifin-Setiono + BM25", layout="wide")
-st.title("Temu Balik Informasi: Stemming Arifin-Setiono + Okapi BM25")
+from modules.file_reader import FileInfo, ReadResult, list_files, read_file
+from modules.preprocessor import (
+    PipelineResult,
+    load_dictionary,
+    load_stopwords,
+    run_pipeline,
+)
+from modules.stemmer_as import ArifinSetionoStemmer
+from modules.ui_components import empty_state, inject_theme
+from modules.ui_tabs import (
+    render_documents,
+    render_preprocessing_stemming,
+    render_search,
+)
 
-tab1, tab2, tab3 = st.tabs(["Direktori & Baca Dokumen", "Preprocessing & Stemming", "Pencarian BM25"])
+BASE_DIR = Path(__file__).resolve().parent
 
-with tab1:
-    pass  # TODO
+st.set_page_config(page_title="Temu balik dokumen", layout="wide")
+inject_theme(BASE_DIR)
 
-with tab2:
-    pass  # TODO
 
-with tab3:
-    pass  # TODO
+@st.cache_resource
+def load_nlp_resources(base_dir: Path) -> tuple[frozenset[str], frozenset[str], ArifinSetionoStemmer]:
+    data_dir = base_dir / "data"
+    dictionary = load_dictionary(data_dir / "kamus_dasar.txt")
+    stopwords = load_stopwords(data_dir / "stopwords.txt")
+    stemmer = ArifinSetionoStemmer(dictionary)
+    return dictionary, stopwords, stemmer
+
+
+@st.cache_data(show_spinner=False)
+def load_corpus_data(
+    folder_str: str,
+    file_sig: tuple[tuple[str, int, float], ...],
+    _stopwords: frozenset[str],
+    _stemmer: ArifinSetionoStemmer,
+) -> tuple[dict[str, ReadResult], dict[str, str], dict[str, PipelineResult]]:
+    folder = Path(folder_str)
+    read_results: dict[str, ReadResult] = {}
+    raw_texts: dict[str, str] = {}
+    corpus: dict[str, PipelineResult] = {}
+
+    for name, _, _ in file_sig:
+        res = read_file(folder / name)
+        read_results[name] = res
+        if not res.error and res.text.strip():
+            raw_texts[name] = res.text
+            corpus[name] = run_pipeline(res.text, _stopwords, _stemmer)
+
+    return read_results, raw_texts, corpus
+
+
+def _resolve_folder(folder_input: str) -> Path:
+    raw = folder_input.strip() or "data/dokumen_uji"
+    path = Path(raw)
+    return path if path.is_absolute() else (BASE_DIR / path)
+
+
+def main() -> None:
+    st.title("Temu balik dokumen")
+    st.caption("Stemming Arifin–Setiono dan pemeringkatan Okapi BM25")
+
+    _, stopwords, stemmer = load_nlp_resources(BASE_DIR)
+
+    with st.sidebar:
+        folder_input = st.text_input("Folder dokumen", value="data/dokumen_uji")
+        folder_path = _resolve_folder(folder_input)
+
+        files: list[FileInfo] = list_files(folder_path) if folder_path.exists() and folder_path.is_dir() else []
+        file_names = [f.name for f in files]
+
+        active_name: str | None = None
+        if file_names:
+            active_name = st.selectbox("Dokumen aktif", options=file_names, index=0)
+
+        uploaded = st.file_uploader(
+            "Unggah dokumen",
+            type=["pdf", "docx", "txt"],
+            accept_multiple_files=True,
+        )
+        if uploaded and folder_path.exists() and folder_path.is_dir():
+            processed = st.session_state.setdefault("uploaded_done", set())
+            saved_any = False
+            for up in uploaded:
+                key = (str(folder_path), up.name, up.size)
+                if key not in processed:
+                    (folder_path / up.name).write_bytes(up.getbuffer())
+                    processed.add(key)
+                    saved_any = True
+            if saved_any:
+                st.rerun()
+
+        with st.expander("Parameter BM25"):
+            k1 = st.number_input("k1", min_value=0.0, value=1.5, step=0.1)
+            b = st.number_input("b", min_value=0.0, max_value=1.0, value=0.75, step=0.05)
+
+    if not folder_path.exists() or not folder_path.is_dir():
+        empty_state("Folder tidak ditemukan. Periksa jalur folder di sidebar.")
+        return
+
+    if not files:
+        empty_state("Belum ada dokumen. Tambahkan file PDF, DOCX, atau TXT ke folder ini.")
+        return
+
+    file_sig = tuple((f.name, f.size_bytes, f.mtime) for f in files)
+    with st.spinner("Memproses dokumen…"):
+        read_results, raw_texts, all_corpus = load_corpus_data(
+            str(folder_path), file_sig, stopwords, stemmer
+        )
+
+    tab1, tab2, tab3 = st.tabs(["Dokumen", "Preprocessing & Stemming", "Pencarian BM25"])
+
+    with tab1:
+        render_documents(files, read_results, active_name)
+
+    with tab2:
+        raw_text = raw_texts.get(active_name, "") if active_name else ""
+        pipeline_res = all_corpus.get(active_name) if active_name else None
+        render_preprocessing_stemming(active_name, raw_text, pipeline_res, all_corpus, stemmer)
+
+    with tab3:
+        render_search(all_corpus, raw_texts, stopwords, stemmer, float(k1), float(b))
+
+
+if __name__ == "__main__":
+    main()

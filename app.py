@@ -13,6 +13,9 @@ from modules.preprocessor import (
 )
 from modules.stemmer_as import ArifinSetionoStemmer
 from modules.ui_components import empty_state, inject_theme
+from modules.ui_viz import (
+    render_assessment, render_doc_switcher, render_lab_process, render_lab_stemmer, scope_banner,
+)
 from modules.ui_tabs import (
     render_documents,
     render_preprocessing_stemming,
@@ -63,8 +66,14 @@ def _resolve_folder(folder_input: str) -> Path:
 
 
 def main() -> None:
-    st.title("Temu balik dokumen")
-    st.caption("Stemming Arifin–Setiono dan pemeringkatan Okapi BM25")
+    st.markdown(
+        '<div style="padding:22px 26px;border-radius:16px;margin-bottom:8px;border:1px solid var(--border);'
+        'background:radial-gradient(900px 220px at 0% 0%,rgba(140,155,255,.22),transparent),var(--surface)">'
+        '<div style="font-size:30px;font-weight:700">Temu Balik Dokumen Indonesia</div>'
+        '<div style="color:var(--text-muted);margin-top:4px">Stemming Arifin–Setiono · Okapi BM25 · '
+        'setiap langkah algoritma bisa dilihat, dianimasikan, dan diuji sendiri oleh aplikasi</div></div>',
+        unsafe_allow_html=True,
+    )
 
     _, stopwords, stemmer = load_nlp_resources(BASE_DIR)
 
@@ -74,10 +83,6 @@ def main() -> None:
 
         files: list[FileInfo] = list_files(folder_path) if folder_path.exists() and folder_path.is_dir() else []
         file_names = [f.name for f in files]
-
-        active_name: str | None = None
-        if file_names:
-            active_name = st.selectbox("Dokumen aktif", options=file_names, index=0)
 
         uploaded = st.file_uploader(
             "Unggah dokumen",
@@ -114,18 +119,37 @@ def main() -> None:
             str(folder_path), file_sig, stopwords, stemmer
         )
 
-    tab1, tab2, tab3 = st.tabs(["Dokumen", "Preprocessing & Stemming", "Pencarian BM25"])
+    active_name = render_doc_switcher(files, read_results, all_corpus)
+    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
+        "Dokumen", "Preprocessing & Stemming", "Pencarian BM25",
+        "🔬 Lab Stemmer", "🎬 Lab Proses", "✅ Penilaian Mandiri",
+    ])
 
     with tab1:
+        scope_banner("one", f"Menampilkan isi: {active_name}. Ganti lewat kartu dokumen di atas.")
         render_documents(files, read_results, active_name)
 
     with tab2:
+        scope_banner("one", f"Pipeline dijalankan pada: {active_name}. Tabel ringkasan semua dokumen ada di bagian bawah.")
         raw_text = raw_texts.get(active_name, "") if active_name else ""
         pipeline_res = all_corpus.get(active_name) if active_name else None
         render_preprocessing_stemming(active_name, raw_text, pipeline_res, all_corpus, stemmer)
 
     with tab3:
+        scope_banner("all", f"Indeks dibangun dari {len(all_corpus)} dokumen; dokumen aktif tidak memengaruhi peringkat.")
         render_search(all_corpus, raw_texts, stopwords, stemmer, float(k1), float(b))
+
+    with tab4:
+        scope_banner("free", "Ketik kata apa saja; stemmer memakai kamus, bukan dokumen tertentu.")
+        render_lab_stemmer(stemmer)
+
+    with tab5:
+        scope_banner("all", f"Kueri dihitung terhadap seluruh {len(all_corpus)} dokumen di korpus.")
+        render_lab_process(all_corpus, stopwords, stemmer, float(k1), float(b))
+
+    with tab6:
+        scope_banner("all", "Pengujian dijalankan pada seluruh dokumen yang dimuat.")
+        render_assessment(stemmer, stopwords, files, read_results, all_corpus, float(k1), float(b))
 
 
 if __name__ == "__main__":

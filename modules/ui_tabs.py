@@ -8,6 +8,7 @@ import streamlit as st
 from modules.bm25_engine import BM25Index
 from modules.file_reader import FileInfo, ReadResult
 from modules.preprocessor import PipelineResult, run_pipeline
+from modules.reader_view import render_reader
 from modules.stemmer_as import ArifinSetionoStemmer
 from modules.ui_components import (
     empty_state,
@@ -88,13 +89,7 @@ def render_documents(
             ("Halaman", pages_display),
         ]
     )
-    st.text_area(
-        "Teks mentah dokumen",
-        value=res.text,
-        height=360,
-        disabled=True,
-        label_visibility="collapsed",
-    )
+    render_reader(next(f for f in files if f.name == active_name), res)
 
 
 def render_preprocessing_stemming(

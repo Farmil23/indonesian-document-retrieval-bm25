@@ -306,7 +306,8 @@ def result_list(
     positive = [r for r in results if r.score > 0]
     nomatch = [r for r in results if r.score <= 0]
 
-    for idx, res in enumerate(positive, start=1):
+    limit = st.session_state.get("res_limit", 10)
+    for idx, res in enumerate(positive[:limit], start=1):
         width = (res.score / top_score * 100.0) if top_score > 0 else 0.0
         safe_name = html.escape(res.doc_id)
         row_html = (
@@ -321,16 +322,10 @@ def result_list(
         with st.expander(f"Lihat perhitungan — {res.doc_id}"):
             calc_table(res.details, res.score, n_docs, avgdl, k1, b)
 
+    if len(positive) > limit:
+        if st.button(f"Tampilkan 10 lagi ({len(positive) - limit} dokumen cocok belum ditampilkan)", key="res_more"):
+            st.session_state["res_limit"] = limit + 10
+            st.rerun()
     if nomatch:
-        st.caption("Tidak cocok")
-        for offset, res in enumerate(nomatch, start=len(positive) + 1):
-            safe_name = html.escape(res.doc_id)
-            row_html = (
-                '<div class="result-row nomatch">'
-                f'<span class="rank">{offset}</span>'
-                f'<span class="name" title="{safe_name}">{safe_name}</span>'
-                '<div class="bar-track"><div class="bar-fill" style="width:0%"></div></div>'
-                f'<span class="score">{format_decimal(0.0, 4)}</span>'
-                "</div>"
-            )
-            st.markdown(row_html, unsafe_allow_html=True)
+        with st.expander(f"Tidak cocok — {len(nomatch)} dokumen (skor 0)"):
+            st.write(" · ".join(r.doc_id for r in nomatch))
